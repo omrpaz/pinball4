@@ -1,0 +1,648 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>R.E.G.R.E.S.I.V.A. — Rumbo al escenario</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080909;color:#eee;font-family:Arial,sans-serif;display:flex;justify-content:center;min-height:100vh}
+#gamebox{width:min(100%,480px);padding:10px}
+header{text-align:center;padding:8px}
+.logo{font-size:25px;font-weight:1000;letter-spacing:3px}
+.logo span{color:#dfff37}
+.sub{font-size:9px;letter-spacing:4px;color:#aaa;margin-top:5px}
+.hud{display:flex;justify-content:space-between;background:#171a16;border:1px solid #555d3b;padding:10px;margin:8px 0;font-family:monospace}
+.hud strong{color:#dfff37}
+canvas{width:100%;height:auto;display:block;border:2px solid #747c4d;border-radius:8px;background:#111;touch-action:none}
+.controls{display:flex;gap:10px;margin-top:10px}
+.controls button{flex:1;padding:15px;background:#20251b;border:1px solid #dfff37;color:#dfff37;font-weight:bold;font-size:20px;border-radius:7px;touch-action:none}
+#tiltStatus{text-align:center;color:#aaa;font:10px monospace;margin-top:7px}
+#intro,#end{position:fixed;inset:0;background:#050606ed;display:flex;align-items:center;justify-content:center;padding:22px;text-align:center;z-index:5}
+#end{display:none}
+.dialog{max-width:340px}
+h1{font-size:42px;line-height:.95;margin:15px 0}
+h1 em{color:#dfff37;font-style:normal}
+.dialog p{color:#bbb;line-height:1.5;font-size:14px}
+.action{width:100%;padding:15px;background:#dfff37;color:#111;border:0;border-radius:7px;font-weight:900;font-size:15px;margin-top:12px;cursor:pointer}
+.small{font:10px/1.8 monospace;color:#999;margin-top:16px}
+footer{text-align:center;color:#777;font:9px monospace;letter-spacing:2px;padding:12px}
+</style>
+</head>
+<body>
+<div id="gamebox">
+<header>
+ <div class="logo">R.E.G.R.E.S.I.V.A<span>.</span></div>
+ <div class="sub">RUMBO AL ESCENARIO</div>
+</header>
+
+<div class="hud">
+ <div>PUNTOS<br><strong id="score">00000</strong></div>
+ <div>PÚAS<br><strong id="picks">0</strong></div>
+ <div>VIDAS<br><strong id="lives">3</strong></div>
+</div>
+
+<canvas id="game" width="420" height="700"></canvas>
+<div class="controls">
+ <button id="left">◀</button>
+ <button id="right">▶</button>
+</div>
+<div id="tiltStatus">INCLINA EL CELULAR PARA MOVERTE</div>
+<footer>EL POGO ES EL CAMINO · LA RECOMPENSA ES PERTENECER</footer>
+</div>
+
+<audio id="music" src="regresiva.mp3" loop preload="auto"></audio>
+
+<div id="intro">
+ <div class="dialog">
+  <div class="sub">PRUEBA DE ADMISIÓN · SECTOR 001</div>
+  <h1>RUMBO<br>AL <em>ESCENARIO</em></h1>
+  <p>El concierto ha comenzado. Atraviesa el pogo, esquiva a la multitud y recoge las púas. ¡El escenario te espera!</p>
+  <button class="action" id="start">ENTRAR AL POGO</button>
+  <div class="small">INCLINA EL CELULAR O USA ← →<br>ESQUIVA A LOS POGUEROS<br>RECOGE LAS PÚAS</div>
+ </div>
+</div>
+
+<div id="end">
+ <div class="dialog">
+  <div class="sub">PRUEBA FINALIZADA</div>
+  <h1 id="endTitle">FIN DEL<br><em>RECORRIDO</em></h1>
+  <p id="endText"></p>
+  <button class="action" id="restart">VOLVER A JUGAR</button>
+ </div>
+</div>
+
+<script>
+(()=>{
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=420,H=700;
+const $=id=>document.getElementById(id);
+
+// IMAGEN DEL ESCENARIO ORIGINAL
+const stageImage=new Image();
+let stageLoaded=false;
+stageImage.onload=()=>{stageLoaded=true};
+stageImage.onerror=()=>{stageLoaded=false};
+stageImage.src="escenario-regresiva.jpg";
+
+let player={x:210,y:570};
+let obstacles=[],pickups=[];
+let score=0,picks=0,lives=3;
+let running=false,frame=0,spawn=0;
+let left=false,right=false,speed=3.1,roadOffset=0;
+
+// CONTROL POR INCLINACIÓN
+let tiltAvailable=false;
+let tiltListenerAdded=false;
+let neutralGamma=null;
+let tiltDirection=0;
+let tiltSensitivity=3.5;
+
+function handleOrientation(e){
+ if(typeof e.gamma!=="number")return;
+ if(neutralGamma===null){
+  neutralGamma=e.gamma;
+  tiltAvailable=true;
+  $("tiltStatus").textContent="INCLINACIÓN ACTIVADA · MUEVE EL CELULAR";
+ }
+ const delta=e.gamma-neutralGamma;
+ const deadZone=3;
+ if(Math.abs(delta)<deadZone){
+  tiltDirection=0;
+ }else{
+  tiltDirection=Math.max(-1,Math.min(1,delta/22));
+ }
+}
+
+async function enableTilt(){
+ if(!window.DeviceOrientationEvent){
+  $("tiltStatus").textContent="USA LOS BOTONES PARA MOVERTE";
+  return;
+ }
+ try{
+  if(typeof DeviceOrientationEvent.requestPermission==="function"){
+   const permission=await DeviceOrientationEvent.requestPermission();
+   if(permission!=="granted"){
+    $("tiltStatus").textContent="SENSOR NO AUTORIZADO · USA LOS BOTONES";
+    return;
+   }
+  }
+  if(!tiltListenerAdded){
+   window.addEventListener("deviceorientation",handleOrientation,true);
+   tiltListenerAdded=true;
+  }
+  $("tiltStatus").textContent="SENSOR LISTO · INCLINA EL CELULAR";
+ }catch(err){
+  $("tiltStatus").textContent="USA LOS BOTONES PARA MOVERTE";
+ }
+}
+
+// AUDIO Y EFECTOS
+const music=$("music");
+let audioContext=null;
+let masterGain=null;
+let audioReady=false;
+
+function initAudio(){
+ if(audioReady)return;
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(!AC)return;
+ audioContext=new AC();
+ masterGain=audioContext.createGain();
+ masterGain.gain.value=.22;
+ masterGain.connect(audioContext.destination);
+ audioReady=true;
+}
+
+function sfx(type){
+ if(!audioReady||!audioContext)return;
+ if(audioContext.state==="suspended")audioContext.resume();
+
+ const now=audioContext.currentTime;
+ const osc=audioContext.createOscillator();
+ const gain=audioContext.createGain();
+ osc.connect(gain);
+ gain.connect(masterGain);
+
+ if(type==="pick"){
+  osc.type="sine";
+  osc.frequency.setValueAtTime(880,now);
+  osc.frequency.exponentialRampToValueAtTime(1320,now+.11);
+  gain.gain.setValueAtTime(.25,now);
+  gain.gain.exponentialRampToValueAtTime(.001,now+.18);
+  osc.start(now);osc.stop(now+.19);
+ }else if(type==="hit"){
+  osc.type="sawtooth";
+  osc.frequency.setValueAtTime(130,now);
+  osc.frequency.exponentialRampToValueAtTime(45,now+.22);
+  gain.gain.setValueAtTime(.3,now);
+  gain.gain.exponentialRampToValueAtTime(.001,now+.24);
+  osc.start(now);osc.stop(now+.25);
+ }else if(type==="start"){
+  osc.type="square";
+  osc.frequency.setValueAtTime(220,now);
+  osc.frequency.setValueAtTime(330,now+.1);
+  osc.frequency.setValueAtTime(440,now+.2);
+  gain.gain.setValueAtTime(.16,now);
+  gain.gain.exponentialRampToValueAtTime(.001,now+.4);
+  osc.start(now);osc.stop(now+.42);
+ }else if(type==="win"){
+  osc.type="triangle";
+  osc.frequency.setValueAtTime(440,now);
+  osc.frequency.setValueAtTime(554,now+.15);
+  osc.frequency.setValueAtTime(659,now+.3);
+  osc.frequency.setValueAtTime(880,now+.45);
+  gain.gain.setValueAtTime(.2,now);
+  gain.gain.exponentialRampToValueAtTime(.001,now+.8);
+  osc.start(now);osc.stop(now+.82);
+ }else if(type==="life"){
+  osc.type="sawtooth";
+  osc.frequency.setValueAtTime(260,now);
+  osc.frequency.exponentialRampToValueAtTime(75,now+.4);
+  gain.gain.setValueAtTime(.2,now);
+  gain.gain.exponentialRampToValueAtTime(.001,now+.42);
+  osc.start(now);osc.stop(now+.44);
+ }
+}
+
+function hud(){
+ $("score").textContent=String(score).padStart(5,"0");
+ $("picks").textContent=picks;
+ $("lives").textContent=lives;
+}
+
+function startGame(){
+ player.x=210;
+ obstacles=[];
+ pickups=[];
+ score=0;picks=0;lives=3;
+ frame=0;spawn=0;speed=3.1;roadOffset=0;
+ left=false;right=false;
+ neutralGamma=null;
+ tiltDirection=0;
+ hud();
+ $("intro").style.display="none";
+ $("end").style.display="none";
+ running=true;
+
+ initAudio();
+ if(audioContext&&audioContext.state==="suspended")audioContext.resume();
+ music.volume=.55;
+ music.currentTime=0;
+ music.play().catch(()=>{});
+ sfx("start");
+ enableTilt();
+}
+
+function finish(victory){
+ running=false;
+ music.pause();
+ if(victory)sfx("win");
+ $("endTitle").innerHTML=victory?
+  "HAS<br><em>INGRESADO</em>":"FIN DEL<br><em>RECORRIDO</em>";
+ $("endText").innerHTML=victory?
+  "¡Lo lograste! Has llegado al escenario de R.E.G.R.E.S.I.V.A.<br><br>Tu siguiente paso: convertirte en parte de nuestro universo.<br><br><strong style='color:#dfff37'>PUNTUACIÓN: "+score+"</strong>":
+  "El pogo te ha detenido. ¡El escenario sigue esperando!<br><br><strong style='color:#dfff37'>PUNTUACIÓN: "+score+"</strong>";
+ $("end").style.display="flex";
+}
+
+function obstacle(){
+ obstacles.push({
+  x:45+Math.random()*330,
+  y:195,
+  phase:Math.random()*6.28,
+  sway:Math.random()*1.5
+ });
+}
+
+function pickup(){
+ pickups.push({
+  x:45+Math.random()*330,
+  y:195,
+  spin:0
+ });
+}
+
+// ESCENARIO Y CAMINO ORIGINAL
+function background(){
+ let g=ctx.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,"#24231d");
+ g.addColorStop(.55,"#171b17");
+ g.addColorStop(1,"#090c0b");
+ ctx.fillStyle=g;
+ ctx.fillRect(0,0,W,H);
+
+ if(stageLoaded){
+  ctx.drawImage(stageImage,0,0,W,190);
+ }else{
+  ctx.fillStyle="#351a18";
+  ctx.fillRect(0,0,W,190);
+  ctx.fillStyle="#dfff37";
+  ctx.textAlign="center";
+  ctx.font="bold 19px Arial";
+  ctx.fillText("R.E.G.R.E.S.I.V.A.",210,85);
+  ctx.fillStyle="#aaa";
+  ctx.font="10px monospace";
+  ctx.fillText("CARGA escenario-regresiva.jpg",210,110);
+ }
+
+ // Luces del concierto
+ for(let i=0;i<5;i++){
+  ctx.save();
+  ctx.globalAlpha=.09+Math.sin(frame*.05+i)*.04;
+  ctx.fillStyle=i%2?"#ff493b":"#dfff37";
+  ctx.beginPath();
+  ctx.moveTo(35+i*85,185);
+  ctx.lineTo(10+i*80,600);
+  ctx.lineTo(100+i*80,600);
+  ctx.fill();
+  ctx.restore();
+ }
+
+ // Plataforma de concierto en perspectiva
+ ctx.fillStyle="#101211";
+ ctx.beginPath();
+ ctx.moveTo(105,185);
+ ctx.lineTo(315,185);
+ ctx.lineTo(420,700);
+ ctx.lineTo(0,700);
+ ctx.closePath();
+ ctx.fill();
+
+ // Bordes metálicos laterales
+ ctx.strokeStyle="#a22d25";
+ ctx.lineWidth=5;
+ ctx.beginPath();
+ ctx.moveTo(105,185);
+ ctx.lineTo(0,700);
+ ctx.moveTo(315,185);
+ ctx.lineTo(420,700);
+ ctx.stroke();
+
+ // Superficie de metal
+ ctx.save();
+ ctx.beginPath();
+ ctx.moveTo(105,185);
+ ctx.lineTo(315,185);
+ ctx.lineTo(420,700);
+ ctx.lineTo(0,700);
+ ctx.closePath();
+ ctx.clip();
+
+ roadOffset=(roadOffset+speed)%55;
+
+ // Placas de metal
+ for(let y=195;y<740;y+=55){
+  let yy=y+roadOffset;
+  let perspective=(yy-185)/515;
+  let half=105+perspective*105;
+  ctx.strokeStyle="#45483e";
+  ctx.lineWidth=1.5;
+  ctx.beginPath();
+  ctx.moveTo(210-half,yy);
+  ctx.lineTo(210+half,yy);
+  ctx.stroke();
+
+  // Tornillos
+  ctx.fillStyle="#77796c";
+  ctx.beginPath();
+  ctx.arc(210-half+12,yy+10,2,0,Math.PI*2);
+  ctx.arc(210+half-12,yy+10,2,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ // Marcas de desgaste
+ for(let i=0;i<24;i++){
+  let y=((i*83+roadOffset*2)%530)+185;
+  let perspective=(y-185)/515;
+  let half=105+perspective*105;
+  let x=210+(Math.sin(i*17)*.8)*half;
+  ctx.strokeStyle=i%3===0?"#63302b":"#34372f";
+  ctx.lineWidth=1+perspective*2;
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(x+12+perspective*20,y+3+perspective*8);
+  ctx.stroke();
+ }
+
+ // Franjas rojas de advertencia
+ ctx.strokeStyle="#a52c25";
+ ctx.lineWidth=4;
+ ctx.setLineDash([12,15]);
+ ctx.lineDashOffset=-roadOffset;
+ ctx.beginPath();
+ ctx.moveTo(105,190);
+ ctx.lineTo(0,700);
+ ctx.moveTo(315,190);
+ ctx.lineTo(420,700);
+ ctx.stroke();
+ ctx.setLineDash([]);
+ ctx.restore();
+
+ // Barreras laterales y focos
+ for(let side of [0,1]){
+  ctx.fillStyle="#292c25";
+  ctx.fillRect(side===0?0:400,190,20,510);
+  for(let i=0;i<5;i++){
+   let y=230+i*100+(roadOffset*1.5)%100;
+   ctx.fillStyle=i%2?"#dfff37":"#ef4538";
+   ctx.globalAlpha=.65;
+   ctx.fillRect(side===0?5:405,y,10,5);
+  }
+ }
+ ctx.globalAlpha=1;
+}
+
+function crowd(){
+ for(let side of [0,1]){
+  for(let i=0;i<9;i++){
+   let x=side===0?8+(i%2)*15:380+(i%2)*15;
+   let y=205+i*62+(frame*speed*.7)%62;
+   if(y>700)y-=558;
+   ctx.fillStyle=i%2?"#292e28":"#3a2925";
+   ctx.beginPath();
+   ctx.arc(x,y,10,0,Math.PI*2);
+   ctx.fill();
+   ctx.fillRect(x-9,y+9,18,25);
+   ctx.strokeStyle="#9c9380";
+   ctx.lineWidth=3;
+   ctx.beginPath();
+   ctx.moveTo(x-5,y+15);ctx.lineTo(x-15,y+3);
+   ctx.moveTo(x+5,y+15);ctx.lineTo(x+15,y+3);
+   ctx.stroke();
+  }
+ }
+}
+
+function drawPogo(o){
+ ctx.save();
+ ctx.translate(o.x,o.y);
+ ctx.rotate(Math.sin(frame*.12+o.phase)*.13);
+
+ ctx.fillStyle="#050606";
+ ctx.beginPath();
+ ctx.ellipse(0,15,23,8,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#292d28";
+ ctx.fillRect(-13,-2,26,28);
+
+ ctx.fillStyle="#c6a88b";
+ ctx.beginPath();
+ ctx.arc(0,-13,12,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#191b19";
+ ctx.beginPath();
+ ctx.arc(0,-18,12,Math.PI,Math.PI*2);
+ ctx.fill();
+ ctx.strokeStyle="#c6a88b";
+ ctx.lineWidth=6;
+ ctx.beginPath();
+ ctx.moveTo(-10,2);ctx.lineTo(-23,-13);
+ ctx.moveTo(10,2);ctx.lineTo(23,-13);
+ ctx.stroke();
+
+ ctx.fillStyle="#a92f29";
+ ctx.fillRect(-12,0,24,17);
+ ctx.restore();
+}
+
+function drawPick(p){
+ ctx.save();
+ ctx.translate(p.x,p.y);
+ ctx.rotate(p.spin);
+ ctx.shadowColor="#dfff37";
+ ctx.shadowBlur=12;
+ ctx.fillStyle="#dfff37";
+ ctx.beginPath();
+ ctx.moveTo(-11,-10);
+ ctx.lineTo(11,-10);
+ ctx.lineTo(0,14);
+ ctx.closePath();
+ ctx.fill();
+ ctx.restore();
+}
+
+function drawPlayer(){
+ ctx.save();
+ ctx.translate(player.x,player.y);
+
+ ctx.fillStyle="#030404";
+ ctx.beginPath();
+ ctx.ellipse(0,22,21,7,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.strokeStyle="#b4a58c";
+ ctx.lineWidth=7;
+ ctx.beginPath();
+ ctx.moveTo(-7,12);ctx.lineTo(-12,25);
+ ctx.moveTo(7,12);ctx.lineTo(12,25);
+ ctx.stroke();
+
+ ctx.fillStyle="#111";
+ ctx.fillRect(-19,22,13,7);
+ ctx.fillRect(6,22,13,7);
+
+ ctx.fillStyle="#252a25";
+ ctx.fillRect(-14,-10,28,27);
+ ctx.fillStyle="#dfff37";
+ ctx.fillRect(-2,-8,4,23);
+
+ ctx.fillStyle="#c9a78b";
+ ctx.beginPath();
+ ctx.arc(0,-20,11,0,Math.PI*2);
+ ctx.fill();
+ ctx.fillStyle="#161716";
+ ctx.beginPath();
+ ctx.arc(0,-25,12,Math.PI,Math.PI*2);
+ ctx.fill();
+ ctx.fillRect(-12,-24,5,18);
+ ctx.fillRect(7,-24,5,18);
+
+ ctx.strokeStyle="#c9a78b";
+ ctx.lineWidth=6;
+ ctx.beginPath();
+ ctx.moveTo(-12,-5);ctx.lineTo(-21,5);
+ ctx.moveTo(12,-5);ctx.lineTo(21,5);
+ ctx.stroke();
+
+ ctx.restore();
+}
+
+function collision(x1,y1,w1,h1,x2,y2,w2,h2){
+ return Math.abs(x1-x2)<(w1+w2)/2 &&
+        Math.abs(y1-y2)<(h1+h2)/2;
+}
+
+function update(){
+ if(!running)return;
+
+ frame++;
+ score++;
+
+ if(left)player.x-=5;
+ if(right)player.x+=5;
+
+ // Movimiento suave mediante inclinación
+ if(tiltAvailable){
+  player.x+=tiltDirection*tiltSensitivity;
+ }
+
+ player.x=Math.max(35,Math.min(385,player.x));
+
+ speed=3.1+Math.min(frame/1500,2);
+ spawn++;
+
+ if(spawn>Math.max(27,65-frame/80)){
+  obstacle();
+  spawn=0;
+ }
+
+ if(frame%95===0)pickup();
+
+ for(let o of obstacles){
+  o.y+=speed;
+  o.x+=Math.sin(frame*.07+o.phase)*o.sway;
+
+  if(collision(player.x,player.y,25,38,o.x,o.y,32,45)){
+   o.y=900;
+   lives--;
+   sfx("hit");
+   sfx("life");
+   player.x+=player.x<210?25:-25;
+   hud();
+
+   if(lives<=0){
+    finish(false);
+    return;
+   }
+  }
+ }
+
+ for(let p of pickups){
+  p.y+=speed;
+  p.spin+=.08;
+
+  if(Math.hypot(player.x-p.x,player.y-p.y)<27){
+   p.y=900;
+   picks++;
+   score+=500;
+   sfx("pick");
+   hud();
+  }
+ }
+
+ obstacles=obstacles.filter(o=>o.y<750);
+ pickups=pickups.filter(p=>p.y<750);
+
+ if(frame>=2400){
+  finish(true);
+  return;
+ }
+
+ hud();
+}
+
+function draw(){
+ background();
+ crowd();
+ obstacles.forEach(drawPogo);
+ pickups.forEach(drawPick);
+ drawPlayer();
+
+ ctx.fillStyle="#dfff37";
+ ctx.font="bold 11px monospace";
+ ctx.textAlign="center";
+ ctx.fillText("AVANZA HACIA EL ESCENARIO",210,675);
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+
+function bindButton(id,direction){
+ const b=$(id);
+ b.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  if(direction==="left")left=true;
+  else right=true;
+ });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>{
+  b.addEventListener(ev,()=>{
+   if(direction==="left")left=false;
+   else right=false;
+  });
+ });
+}
+
+$("start").addEventListener("click",startGame);
+$("restart").addEventListener("click",startGame);
+
+bindButton("left","left");
+bindButton("right","right");
+
+window.addEventListener("keydown",e=>{
+ if(e.key==="ArrowLeft"||e.key.toLowerCase()==="a"){
+  left=true;e.preventDefault();
+ }
+ if(e.key==="ArrowRight"||e.key.toLowerCase()==="d"){
+  right=true;e.preventDefault();
+ }
+});
+
+window.addEventListener("keyup",e=>{
+ if(e.key==="ArrowLeft"||e.key.toLowerCase()==="a")left=false;
+ if(e.key==="ArrowRight"||e.key.toLowerCase()==="d")right=false;
+});
+
+draw();
+loop();
+})();
+</script>
+</body>
+</html>
