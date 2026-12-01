@@ -166,9 +166,11 @@ const endMusic=$("endMusic");
 const loseMusic=$("loseMusic");
 function stopLoseMusic(){loseMusic.pause();loseMusic.currentTime=0;}
 function startLoseMusic(){
- // El audio ya está reproduciéndose en silencio desde el clic inicial.
- // Al perder, solo subimos el volumen: no dependemos de un nuevo autoplay.
+ stopLoseMusic();
  loseMusic.volume=1;
+ loseMusic.currentTime=0;
+ const p=loseMusic.play();
+ if(p)p.catch(err=>console.error("No se pudo reproducir la música de derrota:",err));
 }
 let pendingEndMusicStart=null;
 function stopEndMusic(){
@@ -294,12 +296,10 @@ function startGame(){
   const unlock=endMusic.play();
   if(unlock)unlock.then(()=>{endMusic.pause();endMusic.currentTime=0;})
    .catch(err=>console.warn("No se pudo preparar el audio final:",err));
-  // Mantiene la pista de derrota reproduciéndose en silencio durante la partida.
-  // Así el navegador no tiene que autorizar un autoplay nuevo al perder.
-  loseMusic.volume=0;
+  // La música de derrota permanece detenida durante la partida.
+  loseMusic.volume=1;
+  loseMusic.pause();
   loseMusic.currentTime=0;
-  const unlockLose=loseMusic.play();
-  if(unlockLose)unlockLose.catch(err=>console.warn("No se pudo iniciar el audio de derrota:",err));
  }catch(err){console.warn("No se pudo preparar el audio final:",err);}
  music.volume=.55;
  music.currentTime=0;
@@ -316,7 +316,6 @@ function finish(victory){
   stopLoseMusic();
  }else{
   stopEndMusic();
-  startLoseMusic();
  }
  $("endTitle").innerHTML=victory?
   "HAS<br><em>INGRESADO</em>":"FIN DEL<br><em>RECORRIDO</em>";
@@ -326,7 +325,8 @@ function finish(victory){
  $("createAvatar").style.display=victory?"block":"none";
  $("restart").textContent=victory?"VOLVER A JUGAR":"INTENTAR DE NUEVO";
  $("end").style.display="flex";
-  if(victory)startEndMusic();
+ if(victory)startEndMusic();
+ else startLoseMusic();
 }
 
 function obstacle(y=250){
