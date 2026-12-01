@@ -166,9 +166,9 @@ const endMusic=$("endMusic");
 const loseMusic=$("loseMusic");
 function stopLoseMusic(){loseMusic.pause();loseMusic.currentTime=0;}
 function startLoseMusic(){
- stopEndMusic();stopLoseMusic();loseMusic.volume=1;
- const p=loseMusic.play();
- if(p)p.catch(err=>console.error("No se pudo reproducir musica-prueba-finalizadaperder.mp3:",err));
+ // El audio ya está reproduciéndose en silencio desde el clic inicial.
+ // Al perder, solo subimos el volumen: no dependemos de un nuevo autoplay.
+ loseMusic.volume=1;
 }
 let pendingEndMusicStart=null;
 function stopEndMusic(){
@@ -294,9 +294,12 @@ function startGame(){
   const unlock=endMusic.play();
   if(unlock)unlock.then(()=>{endMusic.pause();endMusic.currentTime=0;})
    .catch(err=>console.warn("No se pudo preparar el audio final:",err));
+  // Mantiene la pista de derrota reproduciéndose en silencio durante la partida.
+  // Así el navegador no tiene que autorizar un autoplay nuevo al perder.
+  loseMusic.volume=0;
+  loseMusic.currentTime=0;
   const unlockLose=loseMusic.play();
-  if(unlockLose)unlockLose.then(()=>{loseMusic.pause();loseMusic.currentTime=0;})
-   .catch(err=>console.warn("No se pudo preparar el audio de derrota:",err));
+  if(unlockLose)unlockLose.catch(err=>console.warn("No se pudo iniciar el audio de derrota:",err));
  }catch(err){console.warn("No se pudo preparar el audio final:",err);}
  music.volume=.55;
  music.currentTime=0;
