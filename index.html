@@ -483,17 +483,17 @@ function drawPlayer(){
   Math.round(x),Math.round(y),Math.round(w),Math.round(hipY*scale));
  // Pierna izquierda: recorte completo y pivote en la cadera.
  ctx.save();
- ctx.translate(x+132*scale,y+hipY*scale);
+ ctx.translate(x+160*scale,y+hipY*scale);
  ctx.rotate(swing);
- ctx.drawImage(playerSprite,78,hipY,108,legH,
-  -54*scale,0,108*scale,legH*scale);
+ ctx.drawImage(playerSprite,105,hipY,110,legH,
+  -55*scale,0,110*scale,legH*scale);
  ctx.restore();
  // Pierna derecha: movimiento contrario.
  ctx.save();
- ctx.translate(x+240*scale,y+hipY*scale);
+ ctx.translate(x+260*scale,y+hipY*scale);
  ctx.rotate(-swing);
- ctx.drawImage(playerSprite,184,hipY,112,legH,
-  -56*scale,-lift*scale,112*scale,legH*scale);
+ ctx.drawImage(playerSprite,205,hipY,110,legH,
+  -55*scale,-lift*scale,110*scale,legH*scale);
  ctx.restore();
  ctx.restore();
 }
