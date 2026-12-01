@@ -307,7 +307,13 @@ function startGame(){
 function finish(victory){
  running=false;
  music.pause();
- if(victory)sfx("win");
+ if(victory){
+  sfx("win");
+  stopLoseMusic();
+ }else{
+  stopEndMusic();
+  startLoseMusic();
+ }
  $("endTitle").innerHTML=victory?
   "HAS<br><em>INGRESADO</em>":"FIN DEL<br><em>RECORRIDO</em>";
  $("endText").innerHTML=victory?
