@@ -176,7 +176,7 @@ function startEndMusic(){
   if($("end").style.display!=="flex")return;
   endMusic.currentTime=33;
   const p=endMusic.play();
-  if(p)p.catch(()=>{});
+  if(p)p.catch(err=>console.error("No se pudo reproducir la música final:",err));
  };
  if(endMusic.readyState>=1)begin();
  else{pendingEndMusicStart=begin;endMusic.addEventListener("loadedmetadata",begin);}
@@ -278,6 +278,16 @@ function startGame(){
 
  initAudio();
  if(audioContext&&audioContext.state==="suspended")audioContext.resume();
+ // Prepara el elemento de audio final durante el clic inicial del jugador.
+ endMusic.volume=1;
+ endMusic.pause();
+ try{
+  const unlock=endMusic.play();
+  if(unlock)unlock.then(()=>{
+   endMusic.pause();
+   endMusic.currentTime=0;
+  }).catch(err=>console.warn("No se pudo preparar el audio final:",err));
+ }catch(err){console.warn("No se pudo preparar el audio final:",err);}
  music.volume=.55;
  music.currentTime=0;
  music.play().catch(()=>{});
@@ -459,31 +469,31 @@ function drawPick(p){
 function drawPlayer(){
  if(!playerSprite.complete || !playerSprite.naturalWidth) return;
  ctx.save();
- // Torso fijo y piernas separadas: alternan el paso como una carrera pixel-art.
  const h=91, scale=h/playerSprite.naturalHeight;
  const w=playerSprite.naturalWidth*scale;
  const x=player.x-w/2, y=player.y-h/2;
+ // Sprite original de 368x650: cintura en y=350.
  const hipY=350, legH=playerSprite.naturalHeight-hipY;
- const phase=Math.sin(playerStep*.48);
- const leftAngle=phase*.20, rightAngle=-phase*.20;
- const lift=Math.abs(phase)*2.2;
+ const phase=Math.sin(playerStep*.22);
+ const swing=phase*.30;
+ const lift=Math.max(0,phase)*3.5;
  ctx.imageSmoothingEnabled=false;
- // Cabeza, torso y brazos permanecen inmóviles.
+ // Parte superior inmóvil.
  ctx.drawImage(playerSprite,0,0,playerSprite.naturalWidth,hipY,
   Math.round(x),Math.round(y),Math.round(w),Math.round(hipY*scale));
- // Pierna izquierda: pivote en la cadera.
+ // Pierna izquierda: recorte completo y pivote en la cadera.
  ctx.save();
- ctx.translate(x+137*scale,y+hipY*scale);
- ctx.rotate(leftAngle);
- ctx.drawImage(playerSprite,91,hipY,82,legH,
-  -46*scale,-1*scale,82*scale,legH*scale);
+ ctx.translate(x+132*scale,y+hipY*scale);
+ ctx.rotate(swing);
+ ctx.drawImage(playerSprite,78,hipY,108,legH,
+  -54*scale,0,108*scale,legH*scale);
  ctx.restore();
- // Pierna derecha: movimiento contrario para simular la zancada.
+ // Pierna derecha: movimiento contrario.
  ctx.save();
- ctx.translate(x+207*scale,y+hipY*scale);
- ctx.rotate(rightAngle);
- ctx.drawImage(playerSprite,173,hipY,82,legH,
-  -34*scale,-1*scale-lift,82*scale,legH*scale);
+ ctx.translate(x+240*scale,y+hipY*scale);
+ ctx.rotate(-swing);
+ ctx.drawImage(playerSprite,184,hipY,112,legH,
+  -56*scale,-lift*scale,112*scale,legH*scale);
  ctx.restore();
  ctx.restore();
 }
